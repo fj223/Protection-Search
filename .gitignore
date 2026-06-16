@@ -1,0 +1,34 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Large assets — exceed GitHub 100MB limit
+data/sample.mp4
+data/*.mp4
+
+# Model weights — download separately
+yolov8n.pt
+*.pt
+*.onnx
+
+# Logs
+logs/
+*.log
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment / secrets
+.env
+.env.local

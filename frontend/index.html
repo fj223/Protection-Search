@@ -1,0 +1,1513 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>破冰智眼 — 中俄班列 AI 缺陷预警跨国调度中心 v3</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'ice-blue':  '#38bdf8',
+            'ir-red':    '#f87171',
+            'ice-dark':  '#0f172a',
+            'panel':     '#1e293b',
+            'panel-alt': '#0f1f35',
+            'border-dim':'#334155',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- ECharts 5 -->
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+
+  <style>
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+
+    @keyframes glow-green  { 0%,100%{box-shadow:0 0 4px 1px #22c55e}50%{box-shadow:0 0 10px 3px #22c55e} }
+    @keyframes glow-yellow { 0%,100%{box-shadow:0 0 4px 1px #eab308}50%{box-shadow:0 0 10px 3px #eab308} }
+    .led-connected    { background:#22c55e; animation:glow-green  1.5s ease-in-out infinite; }
+    .led-connecting   { background:#eab308; animation:glow-yellow 0.8s ease-in-out infinite; }
+    .led-disconnected { background:#ef4444; box-shadow:0 0 6px 2px #ef4444; }
+
+    @keyframes pulseRed { 0%,100%{background-color:rgba(239,68,68,.15)}50%{background-color:rgba(239,68,68,.42)} }
+    .alert-critical { animation:pulseRed 1s ease-in-out infinite; }
+
+    @keyframes blink { 0%,100%{opacity:1}50%{opacity:0} }
+    .animate-blink { animation:blink 0.8s step-start infinite; }
+
+    /* 扫描线 HUD 装饰 */
+    .scanline::after {
+      content:''; position:absolute; inset:0; pointer-events:none;
+      background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.07) 2px,rgba(0,0,0,.07) 4px);
+    }
+
+    /* IR 面板红色辉光边框 */
+    .ir-glow { box-shadow: inset 0 0 18px rgba(248,113,113,.12); }
+
+    /* RGB 面板蓝色辉光边框 */
+    .rgb-glow { box-shadow: inset 0 0 18px rgba(56,189,248,.10); }
+
+    /* 图表面板 HUD 角标 */
+    .chart-panel {
+      position: relative;
+    }
+    .chart-panel::before {
+      content: '';
+      position: absolute; top: 0; left: 0;
+      width: 14px; height: 14px;
+      border-top: 2px solid rgba(56,189,248,.35);
+      border-left: 2px solid rgba(56,189,248,.35);
+      z-index: 10; pointer-events: none;
+    }
+    .chart-panel::after {
+      content: '';
+      position: absolute; bottom: 0; right: 0;
+      width: 14px; height: 14px;
+      border-bottom: 2px solid rgba(56,189,248,.35);
+      border-right: 2px solid rgba(56,189,248,.35);
+      z-index: 10; pointer-events: none;
+    }
+
+    /* 图表容器过渡动画 */
+    .chart-box {
+      transition: opacity 0.3s ease;
+    }
+
+    /* ══════════════════════════════════════════════════════
+       语言切换按钮 — 科技感滑动切换
+       ══════════════════════════════════════════════════════ */
+    .lang-switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 0;
+      background: rgba(15,23,42,.85);
+      border: 1px solid #334155;
+      border-radius: 9999px;
+      padding: 2px;
+      cursor: pointer;
+      user-select: none;
+      overflow: hidden;
+      transition: border-color 0.35s ease;
+    }
+    .lang-switch:hover {
+      border-color: #38bdf8;
+      box-shadow: 0 0 12px 1px rgba(56,189,248,.18);
+    }
+
+    /* 滑动高亮块 */
+    .lang-switch::before {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 38px;
+      height: 24px;
+      background: linear-gradient(135deg, rgba(56,189,248,.35), rgba(56,189,248,.12));
+      border: 1px solid rgba(56,189,248,.5);
+      border-radius: 9999px;
+      transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+      z-index: 0;
+    }
+    .lang-switch.ru::before {
+      transform: translateX(38px);
+    }
+
+    .lang-option {
+      position: relative;
+      z-index: 1;
+      width: 38px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      border-radius: 9999px;
+      transition: color 0.35s ease, text-shadow 0.35s ease;
+      color: #475569;
+    }
+    .lang-option.active {
+      color: #38bdf8;
+      text-shadow: 0 0 8px rgba(56,189,248,.55);
+    }
+
+    /* 语言切换时全局文本过渡 */
+    [data-i18n] {
+      transition: opacity 0.18s ease;
+    }
+    .i18n-switching [data-i18n] {
+      opacity: 0.55;
+    }
+  </style>
+</head>
+
+<body class="dark bg-ice-dark text-slate-200 min-h-screen font-mono select-none overflow-hidden">
+
+<!-- ═══════════════════════════════════════════════════════════════════
+     HEADER
+     ═══════════════════════════════════════════════════════════════════ -->
+<header class="flex items-center justify-between px-5 py-2.5 bg-panel border-b border-border-dim shadow-lg z-50 relative">
+
+  <div class="flex items-center gap-3">
+    <svg class="w-7 h-7 text-ice-blue flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18M3 12h18M5.636 5.636l12.728 12.728M18.364 5.636L5.636 18.364"/>
+    </svg>
+    <div>
+      <h1 class="text-base font-bold tracking-widest text-ice-blue leading-tight" data-i18n="app_title">破冰智眼</h1>
+      <p class="text-[10px] text-slate-400 tracking-wider" data-i18n="app_subtitle">中俄跨境班列 · AI 多模态视觉缺陷预警系统 v0.5</p>
+    </div>
+  </div>
+
+  <div class="hidden md:flex items-center gap-4">
+    <div class="flex flex-col items-center">
+      <span id="clock" class="text-xl font-bold tabular-nums text-ice-blue tracking-widest">--:--:--</span>
+      <span id="dateLine" class="text-[10px] text-slate-400 mt-0.5"></span>
+    </div>
+
+    <!-- ═══ 语言切换按钮 ═══ -->
+    <div id="langSwitch" class="lang-switch" onclick="toggleLanguage()" title="切换语言 / Switch Language">
+      <span class="lang-option active" data-lang="zh">ZH</span>
+      <span class="lang-option" data-lang="ru">RU</span>
+    </div>
+  </div>
+
+  <div class="flex items-center gap-2.5">
+    <div id="ledDot" class="w-3 h-3 rounded-full led-connecting transition-all duration-300"></div>
+    <span id="statusText" class="text-sm font-semibold tracking-wide text-yellow-400" data-i18n="status_connecting">连接中...</span>
+    <button onclick="manualReconnect()" class="ml-1 px-2.5 py-1 text-xs rounded border border-slate-600 text-slate-300 hover:border-ice-blue hover:text-ice-blue transition-colors" data-i18n="reconnect">
+      重连
+    </button>
+  </div>
+</header>
+
+<!-- ═══════════════════════════════════════════════════════════════════
+     STATS BAR
+     ═══════════════════════════════════════════════════════════════════ -->
+<div class="grid grid-cols-5 gap-px bg-border-dim border-b border-border-dim">
+  <div class="bg-panel px-3 py-1.5 flex flex-col items-center">
+    <span class="text-[10px] text-slate-400 tracking-widest" data-i18n="current_frame">当前帧</span>
+    <span id="statFrame" class="text-base font-bold tabular-nums text-ice-blue">0</span>
+  </div>
+  <div class="bg-panel px-3 py-1.5 flex flex-col items-center">
+    <span class="text-[10px] text-slate-400 tracking-widest" data-i18n="realtime_fps">实时 FPS</span>
+    <span id="statFps" class="text-base font-bold tabular-nums text-green-400">0.0</span>
+  </div>
+  <div class="bg-panel px-3 py-1.5 flex flex-col items-center">
+    <span class="text-[10px] text-slate-400 tracking-widest" data-i18n="inference_mode">推理模式</span>
+    <span id="statMode" class="text-base font-bold tabular-nums text-purple-400">—</span>
+  </div>
+  <div class="bg-panel px-3 py-1.5 flex flex-col items-center">
+    <span class="text-[10px] text-slate-400 tracking-widest" data-i18n="total_alerts">累计预警</span>
+    <span id="statAlerts" class="text-base font-bold tabular-nums text-red-400">0</span>
+  </div>
+  <div class="bg-panel px-3 py-1.5 flex flex-col items-center">
+    <span class="text-[10px] text-slate-400 tracking-widest" data-i18n="critical_alerts">高危预警</span>
+    <span id="statCritical" class="text-base font-bold tabular-nums text-orange-400">0</span>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════
+     MAIN CONTENT: 视频双屏区 + 数据看板区
+     ═══════════════════════════════════════════════════════════════════ -->
+<main class="flex flex-col h-[calc(100vh-108px)]">
+
+  <!-- ── 视频 + 日志侧栏行 ──────────────────────────────── -->
+  <div class="flex flex-1 min-h-0">
+
+    <!-- 视频区域 -->
+    <section class="flex-1 flex flex-col min-w-0 border-r border-border-dim">
+
+      <!-- 控制栏 -->
+      <div class="flex items-center gap-2 px-4 py-1.5 bg-panel border-b border-border-dim">
+        <span class="text-[10px] text-slate-500 whitespace-nowrap" data-i18n="video_path">视频路径：</span>
+        <input id="inputVideoPath" type="text" value="data/sample.mp4" class="flex-1 bg-slate-800 border border-slate-600 rounded px-2 py-0.5 text-xs text-slate-200 focus:outline-none focus:border-ice-blue transition-colors" />
+        <input id="inputFpsLimit" type="number" value="25" min="1" max="60" class="w-14 bg-slate-800 border border-slate-600 rounded px-2 py-0.5 text-xs text-slate-200 focus:outline-none focus:border-ice-blue text-center" />
+        <span class="text-[10px] text-slate-500" data-i18n="fps">FPS</span>
+        <button onclick="startStream()" class="px-3 py-0.5 text-xs rounded bg-ice-blue/20 border border-ice-blue text-ice-blue hover:bg-ice-blue/40 transition-colors font-semibold" data-i18n="start">
+          启动
+        </button>
+      </div>
+
+      <!-- 双屏视频 -->
+      <div class="flex flex-1 gap-0 min-h-0">
+
+        <!-- RGB 面板 -->
+        <div class="flex-1 flex flex-col min-w-0 border-r border-border-dim">
+          <div class="flex items-center justify-between px-3 py-1.5 bg-panel border-b border-border-dim">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-ice-blue shadow-[0_0_6px_2px_rgba(56,189,248,.6)]"></span>
+              <span class="text-xs font-semibold tracking-widest text-ice-blue uppercase" data-i18n="rgb_live">可见光 RGB 实况</span>
+            </div>
+            <span class="text-[10px] text-slate-500" data-i18n="rgb_station">CAM-01 · 哈尔滨编组站</span>
+          </div>
+          <div class="relative flex-1 flex items-center justify-center bg-black scanline rgb-glow overflow-hidden">
+            <div id="noSignalRgb" class="absolute inset-0 flex flex-col items-center justify-center text-slate-600 gap-2 z-10">
+              <svg class="w-12 h-12 opacity-25" fill="none" stroke="currentColor" stroke-width="1" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72 M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9 A2.25 2.25 0 002.25 7.5v9A2.25 2.25 0 004.5 18.75z"/>
+              </svg>
+              <span class="text-xs tracking-widest opacity-40" data-i18n="no_signal_rgb">NO SIGNAL · RGB</span>
+            </div>
+            <img id="rgbFrame" class="max-w-full max-h-full object-contain z-20 hidden" alt="RGB实况" />
+            <!-- HUD 角标 -->
+            <div class="absolute top-2 left-2 w-5 h-5 border-t-2 border-l-2 border-ice-blue opacity-50 z-30"></div>
+            <div class="absolute top-2 right-2 w-5 h-5 border-t-2 border-r-2 border-ice-blue opacity-50 z-30"></div>
+            <div class="absolute bottom-2 left-2 w-5 h-5 border-b-2 border-l-2 border-ice-blue opacity-50 z-30"></div>
+            <div class="absolute bottom-2 right-2 w-5 h-5 border-b-2 border-r-2 border-ice-blue opacity-50 z-30"></div>
+            <div class="absolute bottom-3 left-3 z-30 text-[10px] text-ice-blue bg-black/50 px-2 py-0.5 rounded tracking-wider">
+              <span id="rgbOverlay">FRAME: 0 | FPS: 0.0</span>
+            </div>
+            <div class="absolute top-3 right-3 z-30 text-[10px] text-ice-blue bg-black/60 px-2 py-0.5 rounded tracking-widest border border-ice-blue/30" data-i18n="vis_label">
+              VIS
+            </div>
+          </div>
+        </div>
+
+        <!-- IR 面板 -->
+        <div class="flex-1 flex flex-col min-w-0">
+          <div class="flex items-center justify-between px-3 py-1.5 bg-panel border-b border-border-dim">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-ir-red shadow-[0_0_6px_2px_rgba(248,113,113,.6)] animate-pulse"></span>
+              <span class="text-xs font-semibold tracking-widest text-ir-red uppercase" data-i18n="ir_live">红外热成像 IR 实况</span>
+            </div>
+            <span class="text-[10px] text-slate-500" data-i18n="ir_thermal">THERMAL · 热斑增强</span>
+          </div>
+          <div class="relative flex-1 flex items-center justify-center bg-black scanline ir-glow overflow-hidden">
+            <div id="noSignalIr" class="absolute inset-0 flex flex-col items-center justify-center text-slate-600 gap-2 z-10">
+              <svg class="w-12 h-12 opacity-25" fill="none" stroke="currentColor" stroke-width="1" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72 M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9 A2.25 2.25 0 002.25 7.5v9A2.25 2.25 0 004.5 18.75z"/>
+              </svg>
+              <span class="text-xs tracking-widest opacity-40" data-i18n="no_signal_ir">NO SIGNAL · IR</span>
+            </div>
+            <img id="irFrame" class="max-w-full max-h-full object-contain z-20 hidden" alt="IR热成像" />
+            <div class="absolute top-2 left-2 w-5 h-5 border-t-2 border-l-2 border-ir-red opacity-50 z-30"></div>
+            <div class="absolute top-2 right-2 w-5 h-5 border-t-2 border-r-2 border-ir-red opacity-50 z-30"></div>
+            <div class="absolute bottom-2 left-2 w-5 h-5 border-b-2 border-l-2 border-ir-red opacity-50 z-30"></div>
+            <div class="absolute bottom-2 right-2 w-5 h-5 border-b-2 border-r-2 border-ir-red opacity-50 z-30"></div>
+            <div class="absolute bottom-3 left-3 z-30 text-[10px] text-ir-red bg-black/50 px-2 py-0.5 rounded tracking-wider">
+              <span id="irOverlay">THERMAL ACTIVE</span>
+            </div>
+            <div class="absolute top-3 right-3 z-30 text-[10px] text-ir-red bg-black/60 px-2 py-0.5 rounded tracking-widest border border-ir-red/30" data-i18n="ir_label">
+              IR
+            </div>
+            <!-- IR 色阶条 -->
+            <div class="absolute bottom-3 right-3 z-30 flex flex-col items-center gap-0.5">
+              <span class="text-[9px] text-slate-400" data-i18n="ir_high">HIGH</span>
+              <div class="w-3 h-16 rounded" style="background:linear-gradient(to bottom,#fff,#ff0,#f00,#00f,#000)"></div>
+              <span class="text-[9px] text-slate-400" data-i18n="ir_low">LOW</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 预警日志侧栏 -->
+    <aside class="w-80 flex flex-col bg-panel border-l border-border-dim flex-shrink-0">
+      <div class="flex items-center justify-between px-4 py-2 border-b border-border-dim">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-red-500 animate-blink"></span>
+          <span class="text-xs font-semibold tracking-widest text-slate-300 uppercase" data-i18n="alert_log">实时预警日志</span>
+        </div>
+        <button onclick="clearAlerts()" class="text-xs text-slate-500 hover:text-red-400 transition-colors" data-i18n="clear_alerts">清空</button>
+      </div>
+
+      <div class="flex gap-3 px-4 py-1.5 border-b border-border-dim text-[10px]">
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-red-500"></span><span class="text-slate-400" data-i18n="alert_high_thresh">高危≥0.8</span></span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-orange-400"></span><span class="text-slate-400" data-i18n="alert_medium_thresh">中危≥0.5</span></span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-yellow-400"></span><span class="text-slate-400" data-i18n="alert_low_thresh">低危&lt;0.5</span></span>
+      </div>
+
+      <div id="alertList" class="flex-1 overflow-y-auto px-2 py-2 space-y-1.5">
+        <div id="emptyHint" class="flex flex-col items-center justify-center h-full text-slate-600 gap-2 py-12">
+          <svg class="w-9 h-9 opacity-25" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"/>
+          </svg>
+          <span class="text-xs opacity-35 tracking-wider" data-i18n="no_alerts">暂无预警记录</span>
+        </div>
+      </div>
+
+      <div class="px-4 py-2 border-t border-border-dim flex justify-between text-[10px] text-slate-500">
+        <span><span data-i18n="recent">最近</span> <span id="alertCountDisplay">0</span> <span data-i18n="entries">条</span></span>
+        <span id="lastAlertTime">—</span>
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       数据可视化看板行（ECharts x3）
+       ═══════════════════════════════════════════════════════════════ -->
+  <div class="h-[250px] flex gap-px bg-border-dim border-t border-border-dim flex-shrink-0">
+
+    <!-- 图表 A：缺陷分布环形图 -->
+    <div class="flex-1 bg-panel chart-panel flex flex-col min-w-0">
+      <div class="flex items-center gap-2 px-3 py-1.5 border-b border-border-dim flex-shrink-0">
+        <div class="w-1.5 h-1.5 rounded-full bg-ice-blue"></div>
+        <span class="text-[11px] font-semibold tracking-wider text-slate-300" data-i18n="defect_distribution">缺陷类型分布</span>
+        <span class="text-[10px] text-slate-500 ml-auto" data-i18n="realtime">REAL-TIME</span>
+      </div>
+      <div id="chartDonut" class="flex-1 chart-box"></div>
+    </div>
+
+    <!-- 图表 B：24h 高危趋势折线图 -->
+    <div class="flex-1 bg-panel chart-panel flex flex-col min-w-0">
+      <div class="flex items-center gap-2 px-3 py-1.5 border-b border-border-dim flex-shrink-0">
+        <div class="w-1.5 h-1.5 rounded-full bg-ir-red animate-pulse"></div>
+        <span class="text-[11px] font-semibold tracking-wider text-slate-300" data-i18n="critical_trend">近 24 小时高危预警趋势</span>
+        <span class="text-[10px] text-slate-500 ml-auto" data-i18n="critical_label">CRITICAL</span>
+      </div>
+      <div id="chartLine" class="flex-1 chart-box"></div>
+    </div>
+
+    <!-- 图表 C：中俄站点设备完好率柱状图 -->
+    <div class="flex-1 bg-panel chart-panel flex flex-col min-w-0">
+      <div class="flex items-center gap-2 px-3 py-1.5 border-b border-border-dim flex-shrink-0">
+        <div class="w-1.5 h-1.5 rounded-full bg-green-400"></div>
+        <span class="text-[11px] font-semibold tracking-wider text-slate-300" data-i18n="station_integrity">中俄沿线站点设备完好率</span>
+        <span class="text-[10px] text-slate-500 ml-auto" data-i18n="live_label">LIVE</span>
+      </div>
+      <div id="chartBar" class="flex-1 chart-box"></div>
+    </div>
+
+  </div>
+
+</main>
+
+<!-- ═══════════════════════════════════════════════════════════════════
+     SCRIPTS
+     ═══════════════════════════════════════════════════════════════════ -->
+<script>
+'use strict';
+
+// =========================================================================
+// 🌐 中俄双语国际化 (i18n) 词典库
+// =========================================================================
+
+const I18N_DICT = {
+  zh: {
+    /* Header */
+    app_title:         '破冰智眼',
+    app_subtitle:      '中俄跨境班列 · AI 多模态视觉缺陷预警系统 v0.5',
+    status_connecting: '连接中...',
+    status_connected:  '已连接',
+    status_disconnected:'已断开',
+    status_unknown:    '未知',
+    reconnect:         '重连',
+    reconnect_failed:  '重连失败',
+    retry_in:          '后重连...',
+
+    /* Stats */
+    current_frame:     '当前帧',
+    realtime_fps:      '实时 FPS',
+    inference_mode:    '推理模式',
+    total_alerts:      '累计预警',
+    critical_alerts:   '高危预警',
+
+    /* Video controls */
+    video_path:        '视频路径：',
+    fps:               'FPS',
+    start:             '启动',
+
+    /* RGB Panel */
+    rgb_live:          '可见光 RGB 实况',
+    rgb_station:       'CAM-01 · 哈尔滨编组站',
+    no_signal_rgb:     'NO SIGNAL · RGB',
+    vis_label:         'VIS',
+
+    /* IR Panel */
+    ir_live:           '红外热成像 IR 实况',
+    ir_thermal:        'THERMAL · 热斑增强',
+    no_signal_ir:      'NO SIGNAL · IR',
+    ir_label:          'IR',
+    ir_high:           'HIGH',
+    ir_low:            'LOW',
+
+    /* Alert sidebar */
+    alert_log:         '实时预警日志',
+    clear_alerts:      '清空',
+    alert_high:        '高危',
+    alert_medium:      '中危',
+    alert_low:         '低危',
+    alert_high_thresh: '高危≥0.8',
+    alert_medium_thresh:'中危≥0.5',
+    alert_low_thresh:  '低危<0.5',
+    no_alerts:         '暂无预警记录',
+    recent:            '最近',
+    entries:           '条',
+
+    /* Chart titles */
+    defect_distribution:      '缺陷类型分布',
+    defect_subtitle:          '缺陷类型占比',
+    realtime:                 'REAL-TIME',
+    critical_trend:           '近 24 小时高危预警趋势',
+    critical_trend_subtitle:  '高危预警次数 / 小时',
+    critical_label:           'CRITICAL',
+    station_integrity:        '中俄沿线站点设备完好率',
+    station_integrity_subtitle:'中俄沿线站点设备完好率对比',
+    live_label:               'LIVE',
+    threshold_label:          '阈值',
+    threshold_warning:        '⚠ 告警阈值超标',
+
+    /* Chart internals */
+    ice:               '覆冰',
+    crack:             '裂纹',
+    wear:              '磨损',
+
+    /* Tooltip text */
+    count_label:       '数量',
+    ratio_label:       '占比',
+    alerts_units:      '次',
+    integrity_unit:    '%',
+    frame_label:       '帧 #',
+    bbox_label:        'BBox',
+    total_frames:      '总帧',
+    avg_fps:           '均FPS',
+    stream_end:        '视频结束',
+    yolo_mode:         'YOLOv8',
+    mock_mode:         'MOCK',
+
+    /* Stations */
+    station_1: '哈尔滨\n编组站',
+    station_2: '满洲里\n口岸',
+    station_3: '后贝加尔\n斯克',
+    station_4: '莫斯科\n枢纽',
+    station_5: '叶卡捷琳\n堡场站',
+
+    /* Locale */
+    locale:   'zh-CN',
+  },
+
+  ru: {
+    /* Header */
+    app_title:         'Ледокол ИИ',
+    app_subtitle:      'Китай-Россия · Система AI-визуального обнаружения дефектов v0.5',
+    status_connecting: 'Подключение...',
+    status_connected:  'Подключено',
+    status_disconnected:'Отключено',
+    status_unknown:    'Неизвестно',
+    reconnect:         'Переподкл.',
+    reconnect_failed:  'Ошибка подключения',
+    retry_in:          'до повтора...',
+
+    /* Stats */
+    current_frame:     'Текущий кадр',
+    realtime_fps:      'FPS реал. вр.',
+    inference_mode:    'Режим вывода',
+    total_alerts:      'Всего тревог',
+    critical_alerts:   'Критич. тревоги',
+
+    /* Video controls */
+    video_path:        'Путь видео:',
+    fps:               'FPS',
+    start:             'Запуск',
+
+    /* RGB Panel */
+    rgb_live:          'Видимый спектр RGB',
+    rgb_station:       'CAM-01 · Харбинская станция',
+    no_signal_rgb:     'НЕТ СИГНАЛА · RGB',
+    vis_label:         'VIS',
+
+    /* IR Panel */
+    ir_live:           'Инфракрасный тепловизор IR',
+    ir_thermal:        'THERMAL · Усиление тепла',
+    no_signal_ir:      'НЕТ СИГНАЛА · IR',
+    ir_label:          'IR',
+    ir_high:           'ВЫС',
+    ir_low:            'НИЗ',
+
+    /* Alert sidebar */
+    alert_log:         'Журнал тревог',
+    clear_alerts:      'Очистить',
+    alert_high:        'Высокая',
+    alert_medium:      'Средняя',
+    alert_low:         'Низкая',
+    alert_high_thresh: 'Выс.≥0.8',
+    alert_medium_thresh:'Ср.≥0.5',
+    alert_low_thresh:  'Низ.<0.5',
+    no_alerts:         'Нет записей тревог',
+    recent:            'Последние',
+    entries:           'зап.',
+
+    /* Chart titles */
+    defect_distribution:      'Распределение дефектов',
+    defect_subtitle:          'Доля типов дефектов',
+    realtime:                 'РЕАЛ. ВР.',
+    critical_trend:           'Тренд крит. тревог за 24ч',
+    critical_trend_subtitle:  'Крит. тревог / час',
+    critical_label:           'КРИТИЧ.',
+    station_integrity:        'Исправность оборудования',
+    station_integrity_subtitle:'Исправность по станциям Китай-Россия',
+    live_label:               'LIVE',
+    threshold_label:          'Порог',
+    threshold_warning:        '⚠ Превышение порога',
+
+    /* Chart internals */
+    ice:               'Обледенение',
+    crack:             'Трещина',
+    wear:              'Износ',
+
+    /* Tooltip text */
+    count_label:       'Кол-во',
+    ratio_label:       'Доля',
+    alerts_units:      'раз',
+    integrity_unit:    '%',
+    frame_label:       'Кадр #',
+    bbox_label:        'BBox',
+    total_frames:      'Всего кадров',
+    avg_fps:           'Ср. FPS',
+    stream_end:        'Видео завершено',
+    yolo_mode:         'YOLOv8',
+    mock_mode:         'MOCK',
+
+    /* Stations */
+    station_1: 'Харбин\nСорт. ст.',
+    station_2: 'Маньчжурия\nКПП',
+    station_3: 'Забайкальск\nСт.',
+    station_4: 'Москва\nУзел',
+    station_5: 'Екатеринбург\nСорт. ст.',
+
+    /* Locale */
+    locale:   'ru-RU',
+  },
+};
+
+/** 当前语言 */
+let currentLang = localStorage.getItem('dashboard_lang') || 'zh';
+
+/**
+ * 翻译函数 — 在 JS 动态上下文中获取当前语言的文本
+ * @param {string} key — 词典键名
+ * @param {string} [fallback] — 缺省回退文本
+ * @returns {string}
+ */
+function t(key, fallback = '') {
+  return I18N_DICT[currentLang]?.[key] ?? I18N_DICT.zh[key] ?? fallback;
+}
+
+/**
+ * 遍历全部带 data-i18n 属性的 DOM 元素，替换其 textContent
+ * 同时触发 CSS 过渡动画
+ * @param {string} lang — 'zh' | 'ru'
+ */
+function changeLanguage(lang) {
+  if (!I18N_DICT[lang]) return;
+  currentLang = lang;
+  localStorage.setItem('dashboard_lang', lang);
+
+  // 添加全局过渡类名
+  document.body.classList.add('i18n-switching');
+
+  // 遍历替换全部 data-i18n 文本节点
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (I18N_DICT[lang][key]) {
+      el.textContent = I18N_DICT[lang][key];
+    }
+  });
+
+  // 短暂延迟后移除过渡类名
+  setTimeout(() => {
+    document.body.classList.remove('i18n-switching');
+  }, 220);
+
+  // 刷新语言切换按钮 UI 状态
+  updateLangSwitchUI();
+
+  // 刷新时钟（日期格式随语言切换）
+  updateClock();
+
+  // 刷新 ECharts 图表中的文本（canvas 渲染需单独处理）
+  refreshChartLabels();
+
+  // 刷新动态状态文本
+  refreshStatusText();
+}
+
+/**
+ * 切换语言（ZH ↔ RU）
+ */
+function toggleLanguage() {
+  const nextLang = currentLang === 'zh' ? 'ru' : 'zh';
+  changeLanguage(nextLang);
+}
+
+/**
+ * 更新语言切换按钮的激活态样式
+ */
+function updateLangSwitchUI() {
+  const $switch = document.getElementById('langSwitch');
+  if (!$switch) return;
+  $switch.className = 'lang-switch' + (currentLang === 'ru' ? ' ru' : '');
+  $switch.querySelectorAll('.lang-option').forEach(opt => {
+    const active = opt.getAttribute('data-lang') === currentLang;
+    opt.classList.toggle('active', active);
+  });
+}
+
+/**
+ * 更新 ECharts 图表中的可翻译文本（canvas 不受 data-i18n 影响）
+ */
+function refreshChartLabels() {
+  const L = I18N_DICT[currentLang];
+
+  // ── 图表 A：缺陷分布环形图 ──
+  if (chartDonut) {
+    chartDonut.setOption({
+      title: {
+        text: L.defect_distribution,
+        subtext: L.defect_subtitle,
+      },
+      tooltip: {
+        formatter: function(p) {
+          const total = Object.values(defectCounts).reduce((a,b) => a+b, 0);
+          const pct = total > 0 ? ((p.value / total) * 100).toFixed(1) : '0.0';
+          return `<b>${p.name}</b><br/>${L.count_label}：${p.value}<br/>${L.ratio_label}：${pct}%`;
+        },
+      },
+      series: [{
+        data: [
+          { value: defectCounts.ice_coverage, name: L.ice, itemStyle: { color: ICE_BLUE } },
+          { value: defectCounts.crack,        name: L.crack, itemStyle: { color: IR_RED } },
+          { value: defectCounts.wear,         name: L.wear,  itemStyle: { color: ORANGE } },
+        ],
+      }],
+    });
+  }
+
+  // ── 图表 B：24h 高危趋势折线图 ──
+  if (chartLine) {
+    chartLine.setOption({
+      title: {
+        text: L.critical_trend,
+        subtext: L.critical_trend_subtitle,
+      },
+      yAxis: { name: L.alerts_units },
+      series: [{
+        markLine: {
+          data: [{ yAxis: 8, label: { formatter: '⛔ ' + L.threshold_label }, lineStyle: { color: ORANGE, type: 'dashed', width: 1.5 } }],
+        },
+      }],
+      tooltip: {
+        formatter: function(params) {
+          const p = params[0];
+          const warns = p.value >= 8
+            ? '<br/><span style="color:#f87171">' + L.threshold_warning + '</span>'
+            : '';
+          return `<b>${p.axisValue}</b><br/>${L.critical_alerts}：<b style="color:#f87171">${p.value} ${L.alerts_units}</b>${warns}`;
+        },
+      },
+    });
+  }
+
+  // ── 图表 C：站点设备完好率柱状图 ──
+  if (chartBar) {
+    const st = [
+      L.station_1, L.station_2, L.station_3, L.station_4, L.station_5,
+    ];
+    chartBar.setOption({
+      title: {
+        text: L.station_integrity,
+        subtext: L.station_integrity_subtitle,
+      },
+      xAxis: { data: st },
+      yAxis: { name: L.integrity_unit },
+      series: [{
+        data: stationRates.map((rate, i) => ({
+          value: rate,
+          itemStyle: {
+            color: rate >= 92
+              ? new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                  { offset: 0, color: GREEN },
+                  { offset: 1, color: '#166534' },
+                ])
+              : rate >= 88
+                ? new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    { offset: 0, color: YELLOW },
+                    { offset: 1, color: '#854d0e' },
+                  ])
+                : new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    { offset: 0, color: IR_RED },
+                    { offset: 1, color: '#7f1d1d' },
+                  ]),
+            borderRadius: [4, 4, 0, 0],
+          },
+        })),
+      }],
+      tooltip: {
+        formatter: function(params) {
+          const p = params[0];
+          const color = p.value >= 92 ? '#4ade80' : p.value >= 88 ? '#facc15' : '#f87171';
+          return `<b>${p.name.replace('\n','')}</b><br/>${L.station_integrity}：<b style="color:${color}">${p.value.toFixed(1)}${L.integrity_unit}</b>`;
+        },
+      },
+    });
+  }
+}
+
+/**
+ * 刷新动态状态文本（websocket 状态等信息）
+ */
+function refreshStatusText() {
+  // 根据当前 LED 点状态推断并刷新文本
+  const $led = document.getElementById('ledDot');
+  const $st  = document.getElementById('statusText');
+  if (!$led || !$st) return;
+  if ($led.classList.contains('led-connected')) {
+    $st.textContent = t('status_connected');
+  } else if ($led.classList.contains('led-connecting')) {
+    $st.textContent = t('status_connecting');
+  } else {
+    $st.textContent = t('status_disconnected');
+  }
+  // 刷新 reconnect 按钮
+  const $reconnectBtn = document.querySelector('[data-i18n="reconnect"]');
+  if ($reconnectBtn) $reconnectBtn.textContent = t('reconnect');
+}
+
+// =========================================================================
+// 常量 & DOM 引用
+// =========================================================================
+
+const WS_URL          = 'ws://localhost:8000/ws/video_stream';
+const MAX_ALERTS      = 200;
+const RECONNECT_DELAY = 3000;
+const MAX_RECONNECTS  = 10;
+
+let ws             = null;
+let reconnectTimer = null;
+let reconnectCount = 0;
+let totalAlerts    = 0;
+let criticalAlerts = 0;
+let isManualClose  = false;
+
+const $led          = document.getElementById('ledDot');
+const $statusText   = document.getElementById('statusText');
+const $rgbFrame     = document.getElementById('rgbFrame');
+const $irFrame      = document.getElementById('irFrame');
+const $noSigRgb     = document.getElementById('noSignalRgb');
+const $noSigIr      = document.getElementById('noSignalIr');
+const $alertList    = document.getElementById('alertList');
+const $emptyHint    = document.getElementById('emptyHint');
+const $statFrame    = document.getElementById('statFrame');
+const $statFps      = document.getElementById('statFps');
+const $statMode     = document.getElementById('statMode');
+const $statAlerts   = document.getElementById('statAlerts');
+const $statCritical = document.getElementById('statCritical');
+const $rgbOverlay   = document.getElementById('rgbOverlay');
+const $irOverlay    = document.getElementById('irOverlay');
+const $alertCount   = document.getElementById('alertCountDisplay');
+const $lastTime     = document.getElementById('lastAlertTime');
+
+const TYPE_MAP = {
+  ice_coverage: 'ice',
+  crack:        'crack',
+  wear:         'wear',
+};
+
+// =========================================================================
+// ECharts 实例 & 数据存储
+// =========================================================================
+
+let chartDonut = null;
+let chartLine  = null;
+let chartBar   = null;
+
+// 图表 A：缺陷类型累计计数
+const defectCounts = { ice_coverage: 0, crack: 0, wear: 0 };
+
+// 图表 B：近 24 小时高危预警趋势（小时粒度，当前小时为 index 23）
+const hourlyCritical = new Array(24).fill(0);
+let currentHour = new Date().getHours();
+
+// 图表 C：中俄沿线站点
+const stationNamesZh = [
+  I18N_DICT.zh.station_1,
+  I18N_DICT.zh.station_2,
+  I18N_DICT.zh.station_3,
+  I18N_DICT.zh.station_4,
+  I18N_DICT.zh.station_5,
+];
+const stationRates   = [94.2, 91.8, 89.5, 92.7, 88.3];   // 基础完好率
+const stationAlerts  = [0, 0, 0, 0, 0];                   // 各站累计预警数
+
+// =========================================================================
+// ECharts 通用暗色主题配置
+// =========================================================================
+
+const DARK_BG      = '#1e293b';   // panel
+const DARK_BG2     = '#0f1f35';   // panel-alt
+const TEXT_COLOR   = '#94a3b8';   // slate-400
+const TEXT_DIM     = '#64748b';   // slate-500
+const AXIS_LINE    = '#334155';   // border-dim
+const ICE_BLUE     = '#38bdf8';
+const IR_RED       = '#f87171';
+const ORANGE       = '#fb923c';
+const YELLOW       = '#facc15';
+const GREEN        = '#4ade80';
+const PURPLE       = '#c084fc';
+
+/**
+ * 创建 ECharts 通用 textStyle
+ */
+function darkTextStyle(fontSize = 10) {
+  return { color: TEXT_COLOR, fontSize, fontFamily: 'monospace' };
+}
+
+/**
+ * 获取当前语言的站点名称数组
+ */
+function getStationNames() {
+  const L = I18N_DICT[currentLang];
+  return [L.station_1, L.station_2, L.station_3, L.station_4, L.station_5];
+}
+
+/**
+ * 初始化三个 ECharts 图表
+ */
+function initCharts() {
+  const L = I18N_DICT[currentLang];
+  const st = getStationNames();
+
+  // ── 图表 A：缺陷分布环形图 ──────────────────────────
+  const domA = document.getElementById('chartDonut');
+  if (domA && !chartDonut) {
+    chartDonut = echarts.init(domA);
+
+    chartDonut.setOption({
+      backgroundColor: DARK_BG,
+      title: {
+        text: L.defect_distribution,
+        left: 'center',
+        top: 6,
+        textStyle: { ...darkTextStyle(11), fontWeight: 'bold', color: TEXT_DIM },
+        subtext: L.defect_subtitle,
+        subtextStyle: { ...darkTextStyle(9), color: TEXT_DIM },
+      },
+      tooltip: {
+        backgroundColor: 'rgba(15,23,42,.95)',
+        borderColor: '#334155',
+        textStyle: darkTextStyle(11),
+        formatter: function(p) {
+          const total = Object.values(defectCounts).reduce((a,b) => a+b, 0);
+          const pct = total > 0 ? ((p.value / total) * 100).toFixed(1) : '0.0';
+          return `<b>${p.name}</b><br/>${L.count_label}：${p.value}<br/>${L.ratio_label}：${pct}%`;
+        },
+      },
+      legend: {
+        bottom: 4,
+        textStyle: { ...darkTextStyle(10), color: TEXT_COLOR },
+        itemWidth: 10,
+        itemHeight: 10,
+        itemGap: 16,
+      },
+      series: [{
+        name: L.defect_distribution,
+        type: 'pie',
+        radius: ['48%', '74%'],
+        center: ['50%', '47%'],
+        avoidLabelOverlap: false,
+        itemStyle: {
+          borderRadius: 4,
+          borderColor: DARK_BG,
+          borderWidth: 3,
+        },
+        label: {
+          show: true,
+          position: 'outside',
+          formatter: '{b}\n{d}%',
+          ...darkTextStyle(9),
+        },
+        emphasis: {
+          label: { fontSize: 14, fontWeight: 'bold' },
+          scaleSize: 8,
+        },
+        data: [
+          { value: 0, name: L.ice,   itemStyle: { color: ICE_BLUE } },
+          { value: 0, name: L.crack, itemStyle: { color: IR_RED } },
+          { value: 0, name: L.wear,  itemStyle: { color: ORANGE } },
+        ],
+      }],
+    });
+  }
+
+  // ── 图表 B：24h 高危预警趋势折线图 ────────────────────
+  const domB = document.getElementById('chartLine');
+  if (domB && !chartLine) {
+    chartLine = echarts.init(domB);
+
+    // 生成 24 小时 X 轴标签
+    const hourLabels = [];
+    const nowH = new Date().getHours();
+    for (let i = 0; i < 24; i++) {
+      hourLabels.push(((nowH - 23 + i + 24) % 24) + ':00');
+    }
+
+    // 初始化模拟历史数据
+    for (let i = 0; i < 24; i++) {
+      hourlyCritical[i] = Math.floor(Math.random() * 4);
+    }
+    hourlyCritical[23] = 0;
+
+    chartLine.setOption({
+      backgroundColor: DARK_BG,
+      title: {
+        text: L.critical_trend,
+        left: 'center',
+        top: 6,
+        textStyle: { ...darkTextStyle(11), fontWeight: 'bold', color: TEXT_DIM },
+        subtext: L.critical_trend_subtitle,
+        subtextStyle: { ...darkTextStyle(9), color: TEXT_DIM },
+      },
+      tooltip: {
+        backgroundColor: 'rgba(15,23,42,.95)',
+        borderColor: '#334155',
+        textStyle: darkTextStyle(11),
+        trigger: 'axis',
+        formatter: function(params) {
+          const p = params[0];
+          const warns = p.value >= 8
+            ? `<br/><span style="color:#f87171">${L.threshold_warning}</span>`
+            : '';
+          return `<b>${p.axisValue}</b><br/>${L.critical_alerts}：<b style="color:#f87171">${p.value} ${L.alerts_units}</b>${warns}`;
+        },
+      },
+      grid: {
+        left: 36, right: 14, top: 50, bottom: 26,
+      },
+      xAxis: {
+        type: 'category',
+        data: hourLabels,
+        boundaryGap: false,
+        axisLine: { lineStyle: { color: AXIS_LINE } },
+        axisTick: { show: false },
+        axisLabel: {
+          ...darkTextStyle(8),
+          interval: 3,
+          rotate: 0,
+        },
+        splitLine: { show: false },
+      },
+      yAxis: {
+        type: 'value',
+        name: L.alerts_units,
+        nameTextStyle: { ...darkTextStyle(9), color: TEXT_DIM },
+        min: 0,
+        max: 10,
+        interval: 2,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: darkTextStyle(9),
+        splitLine: { lineStyle: { color: 'rgba(51,65,85,.3)', type: 'dashed' } },
+      },
+      series: [{
+        name: L.critical_alerts,
+        type: 'line',
+        data: [...hourlyCritical],
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 5,
+        lineStyle: {
+          color: IR_RED,
+          width: 2,
+          shadowBlur: 8,
+          shadowColor: 'rgba(248,113,113,.4)',
+        },
+        itemStyle: {
+          color: IR_RED,
+          borderColor: '#fff',
+          borderWidth: 1,
+        },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0,   color: 'rgba(248,113,113,.25)' },
+            { offset: 0.7, color: 'rgba(248,113,113,.04)' },
+            { offset: 1,   color: 'rgba(248,113,113,0)' },
+          ]),
+        },
+        markLine: {
+          silent: true,
+          data: [{ yAxis: 8, label: { formatter: '⛔ ' + L.threshold_label, ...darkTextStyle(9), color: ORANGE }, lineStyle: { color: ORANGE, type: 'dashed', width: 1.5 } }],
+        },
+      }],
+    });
+
+    // 每 3 秒模拟一次历史数据时间窗口滑动
+    setInterval(() => {
+      const nowH2 = new Date().getHours();
+      if (nowH2 !== currentHour) {
+        hourlyCritical.shift();
+        hourlyCritical.push(0);
+        currentHour = nowH2;
+      }
+      const labels = [];
+      for (let i = 0; i < 24; i++) {
+        labels.push(((currentHour - 23 + i + 24) % 24) + ':00');
+      }
+      if (chartLine) {
+        chartLine.setOption({
+          xAxis: { data: labels },
+          series: [{ data: [...hourlyCritical] }],
+        });
+      }
+    }, 3000);
+  }
+
+  // ── 图表 C：中俄站点设备完好率柱状图 ──────────────────
+  const domC = document.getElementById('chartBar');
+  if (domC && !chartBar) {
+    chartBar = echarts.init(domC);
+
+    chartBar.setOption({
+      backgroundColor: DARK_BG,
+      title: {
+        text: L.station_integrity,
+        left: 'center',
+        top: 6,
+        textStyle: { ...darkTextStyle(11), fontWeight: 'bold', color: TEXT_DIM },
+        subtext: L.station_integrity_subtitle,
+        subtextStyle: { ...darkTextStyle(9), color: TEXT_DIM },
+      },
+      tooltip: {
+        backgroundColor: 'rgba(15,23,42,.95)',
+        borderColor: '#334155',
+        textStyle: darkTextStyle(11),
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: function(params) {
+          const p = params[0];
+          const color = p.value >= 92 ? '#4ade80' : p.value >= 88 ? '#facc15' : '#f87171';
+          return `<b>${p.name.replace('\n','')}</b><br/>${L.station_integrity}：<b style="color:${color}">${p.value.toFixed(1)}${L.integrity_unit}</b>`;
+        },
+      },
+      grid: {
+        left: 36, right: 22, top: 50, bottom: 34,
+      },
+      xAxis: {
+        type: 'category',
+        data: st,
+        axisLine: { lineStyle: { color: AXIS_LINE } },
+        axisTick: { show: false },
+        axisLabel: {
+          ...darkTextStyle(8),
+          interval: 0,
+        },
+      },
+      yAxis: {
+        type: 'value',
+        name: L.integrity_unit,
+        nameTextStyle: { ...darkTextStyle(9), color: TEXT_DIM },
+        min: 80,
+        max: 100,
+        interval: 5,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: darkTextStyle(9),
+        splitLine: { lineStyle: { color: 'rgba(51,65,85,.3)', type: 'dashed' } },
+      },
+      series: [{
+        name: L.station_integrity,
+        type: 'bar',
+        data: stationRates.map((rate, i) => ({
+          value: rate,
+          itemStyle: {
+            color: rate >= 92
+              ? new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                  { offset: 0, color: GREEN },
+                  { offset: 1, color: '#166534' },
+                ])
+              : rate >= 88
+                ? new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    { offset: 0, color: YELLOW },
+                    { offset: 1, color: '#854d0e' },
+                  ])
+                : new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    { offset: 0, color: IR_RED },
+                    { offset: 1, color: '#7f1d1d' },
+                  ]),
+            borderRadius: [4, 4, 0, 0],
+          },
+        })),
+        barWidth: '40%',
+        label: {
+          show: true,
+          position: 'top',
+          formatter: '{c}' + L.integrity_unit,
+          ...darkTextStyle(9),
+          color: TEXT_COLOR,
+        },
+        emphasis: {
+          itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0,0,0,.5)' },
+        },
+      }],
+    });
+  }
+}
+
+// =========================================================================
+// 图表实时更新函数
+// =========================================================================
+
+/**
+ * 更新缺陷分布环形图（图表 A）
+ */
+function updateDonutChart() {
+  if (!chartDonut) return;
+  const L = I18N_DICT[currentLang];
+  chartDonut.setOption({
+    series: [{
+      data: [
+        { value: defectCounts.ice_coverage, name: L.ice,   itemStyle: { color: ICE_BLUE } },
+        { value: defectCounts.crack,        name: L.crack, itemStyle: { color: IR_RED } },
+        { value: defectCounts.wear,         name: L.wear,  itemStyle: { color: ORANGE } },
+      ],
+    }],
+  });
+}
+
+/**
+ * 更新 24h 高危趋势折线图（图表 B）
+ */
+function updateLineChart() {
+  if (!chartLine) return;
+  hourlyCritical[23] = Math.min(hourlyCritical[23] + 1, 99);
+  chartLine.setOption({
+    series: [{ data: [...hourlyCritical] }],
+  });
+}
+
+/**
+ * 更新站点设备完好率柱状图（图表 C）
+ */
+function updateBarChart(defectType, confidence) {
+  if (!chartBar) return;
+  const L = I18N_DICT[currentLang];
+
+  const degrade = confidence >= 0.8 ? 0.2 : confidence >= 0.5 ? 0.08 : 0.02;
+  const targetStation = Math.floor(Math.random() * stationRates.length);
+  stationRates[targetStation] = Math.max(
+    82,
+    +(stationRates[targetStation] - degrade).toFixed(1)
+  );
+  stationAlerts[targetStation]++;
+
+  chartBar.setOption({
+    series: [{
+      data: stationRates.map((rate, i) => ({
+        value: rate,
+        itemStyle: {
+          color: rate >= 92
+            ? new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: GREEN },
+                { offset: 1, color: '#166534' },
+              ])
+            : rate >= 88
+              ? new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                  { offset: 0, color: YELLOW },
+                  { offset: 1, color: '#854d0e' },
+                ])
+              : new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                  { offset: 0, color: IR_RED },
+                  { offset: 1, color: '#7f1d1d' },
+                ]),
+          borderRadius: [4, 4, 0, 0],
+        },
+      })),
+    }],
+  });
+}
+
+// =========================================================================
+// 窗口 Resize 处理
+// =========================================================================
+
+function resizeCharts() {
+  chartDonut && chartDonut.resize();
+  chartLine  && chartLine.resize();
+  chartBar   && chartBar.resize();
+}
+
+window.addEventListener('resize', resizeCharts);
+
+// =========================================================================
+// 时钟更新
+// =========================================================================
+
+function updateClock() {
+  const now = new Date();
+  const locale = I18N_DICT[currentLang]?.locale || 'zh-CN';
+  document.getElementById('clock').textContent    = now.toLocaleTimeString(locale, { hour12: false });
+  document.getElementById('dateLine').textContent = now.toLocaleDateString(locale, { year:'numeric', month:'2-digit', day:'2-digit', weekday:'short' });
+}
+updateClock();
+setInterval(updateClock, 1000);
+
+// =========================================================================
+// WebSocket 状态管理
+// =========================================================================
+
+function setStatus(state) {
+  $led.className = 'w-3 h-3 rounded-full transition-all duration-300';
+  const cfg = {
+    connecting:   { cls:'led-connecting',   key:'status_connecting'   },
+    connected:    { cls:'led-connected',    key:'status_connected'    },
+    disconnected: { cls:'led-disconnected', key:'status_disconnected' },
+  }[state] || { cls:'led-disconnected', key:'status_unknown' };
+  $led.classList.add(cfg.cls);
+  $statusText.textContent = t(cfg.key);
+  $statusText.className   = `text-sm font-semibold tracking-wide ${state === 'connected' ? 'text-green-400' : state === 'connecting' ? 'text-yellow-400' : 'text-red-400'}`;
+}
+
+function showNoSignal() {
+  $rgbFrame.classList.add('hidden');
+  $irFrame.classList.add('hidden');
+  $noSigRgb.classList.remove('hidden');
+  $noSigIr.classList.remove('hidden');
+  $rgbOverlay.textContent = 'FRAME: 0 | FPS: 0.0';
+  $irOverlay.textContent  = 'THERMAL ACTIVE';
+}
+
+function hideNoSignal() {
+  $noSigRgb.classList.add('hidden');
+  $noSigIr.classList.add('hidden');
+  $rgbFrame.classList.remove('hidden');
+  $irFrame.classList.remove('hidden');
+}
+
+// =========================================================================
+// WebSocket 连接管理
+// =========================================================================
+
+function connect() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  isManualClose = false;
+  setStatus('connecting');
+
+  try {
+    ws = new WebSocket(WS_URL);
+  } catch (err) {
+    console.error('[WS] 创建失败：', err);
+    scheduleReconnect();
+    return;
+  }
+
+  ws.onopen = () => {
+    reconnectCount = 0;
+    setStatus('connected');
+    const videoPath = document.getElementById('inputVideoPath').value.trim() || 'data/sample.mp4';
+    const fpsLimit  = parseFloat(document.getElementById('inputFpsLimit').value) || 25;
+    ws.send(JSON.stringify({ video_path: videoPath, fps_limit: fpsLimit }));
+    console.log('[WS] 已连接，发送配置：', videoPath, fpsLimit);
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      handleMessage(JSON.parse(event.data));
+    } catch (err) {
+      console.warn('[WS] JSON 解析失败：', err);
+    }
+  };
+
+  ws.onclose = (e) => {
+    console.log(`[WS] 关闭 code=${e.code}`);
+    setStatus('disconnected');
+    showNoSignal();
+    if (!isManualClose) scheduleReconnect();
+  };
+
+  ws.onerror = (err) => console.error('[WS] 错误：', err);
+}
+
+function scheduleReconnect() {
+  if (reconnectCount >= MAX_RECONNECTS) {
+    $statusText.textContent = t('reconnect_failed') + `（${MAX_RECONNECTS}${t('alerts_units')}）`;
+    return;
+  }
+  clearTimeout(reconnectTimer);
+  reconnectCount++;
+  const delay = RECONNECT_DELAY * Math.min(reconnectCount, 3);
+  $statusText.textContent = `${delay/1000}s ${t('retry_in')}`;
+  reconnectTimer = setTimeout(connect, delay);
+}
+
+function manualReconnect() {
+  clearTimeout(reconnectTimer);
+  reconnectCount = 0;
+  if (ws) { isManualClose = true; ws.close(); }
+  setTimeout(connect, 200);
+}
+
+function startStream() { manualReconnect(); }
+
+// =========================================================================
+// 消息处理 & 渲染
+// =========================================================================
+
+function handleMessage(data) {
+  if (data.error) {
+    console.error('[WS] 服务端错误：', data.message);
+    appendSystemLog(`⚠ ${data.message || data.error}`, 'error');
+    return;
+  }
+  if (data.event === 'stream_end') {
+    appendSystemLog(`✓ ${t('stream_end')} | ${t('total_frames')}：${data.total_frames} | ${t('avg_fps')}：${data.average_fps}`, 'info');
+    showNoSignal();
+    return;
+  }
+  if (data.rgb_base64 || data.ir_base64) {
+    renderDualFrame(data);
+  }
+}
+
+function renderDualFrame(data) {
+  const { frame_index = 0, fps = 0, rgb_base64, ir_base64, alerts = [], inference_mode = '—' } = data;
+
+  if (rgb_base64) $rgbFrame.src = 'data:image/jpeg;base64,' + rgb_base64;
+  if (ir_base64) $irFrame.src  = 'data:image/jpeg;base64,' + ir_base64;
+
+  if (rgb_base64 || ir_base64) hideNoSignal();
+
+  $statFrame.textContent   = frame_index;
+  $statFps.textContent     = fps.toFixed(1);
+  const modeLabel = inference_mode === 'yolov8' ? t('yolo_mode') : t('mock_mode');
+  $statMode.textContent    = modeLabel;
+  $statMode.className      = `text-base font-bold tabular-nums ${inference_mode === 'yolov8' ? 'text-purple-400' : 'text-yellow-400'}`;
+  $rgbOverlay.textContent  = `FRAME: ${frame_index} | FPS: ${fps.toFixed(1)}`;
+  $irOverlay.textContent   = `IR · FRAME: ${frame_index}`;
+
+  if (Array.isArray(alerts) && alerts.length > 0) {
+    alerts.forEach(appendAlert);
+  }
+}
+
+// =========================================================================
+// 预警日志追加（含图表联动更新）
+// =========================================================================
+
+function appendAlert(alert) {
+  const { timestamp, defect_type, confidence, bounding_box, frame_index, severity } = alert;
+
+  totalAlerts++;
+  $statAlerts.textContent = totalAlerts;
+
+  const isCritical = confidence >= 0.8 || severity === 'high';
+  if (isCritical) {
+    criticalAlerts++;
+    $statCritical.textContent = criticalAlerts;
+  }
+
+  // ── 图表 A：缺陷类型计数更新 ──
+  if (defect_type && defectCounts.hasOwnProperty(defect_type)) {
+    defectCounts[defect_type]++;
+    updateDonutChart();
+  }
+
+  // ── 图表 B：高危预警趋势更新 ──
+  if (isCritical) {
+    updateLineChart();
+  }
+
+  // ── 图表 C：站点完好率联动更新 ──
+  updateBarChart(defect_type, confidence);
+
+  // ── 预警日志 UI ──
+  $emptyHint.classList.add('hidden');
+
+  const item = document.createElement('div');
+  item.className = [
+    'rounded px-3 py-2 border text-xs font-mono',
+    'flex flex-col gap-0.5 transition-all duration-300',
+    isCritical
+      ? 'alert-critical border-red-500/50 text-red-200'
+      : confidence >= 0.5
+        ? 'bg-orange-900/20 border-orange-500/30 text-orange-200'
+        : 'bg-yellow-900/10 border-yellow-600/20 text-yellow-200',
+  ].join(' ');
+
+  const typeKey = TYPE_MAP[defect_type] || defect_type;
+  const typeLabel = t(typeKey, defect_type || '?');
+  const confColor = isCritical ? 'text-red-400' : confidence >= 0.5 ? 'text-orange-400' : 'text-yellow-400';
+
+  let timeStr = timestamp || '';
+  const locale = I18N_DICT[currentLang]?.locale || 'zh-CN';
+  try { timeStr = new Date(timestamp).toLocaleTimeString(locale, { hour12: false }); } catch (_) {}
+
+  const bboxStr = Array.isArray(bounding_box) ? `[${bounding_box.map(v => Math.round(v)).join(', ')}]` : '—';
+
+  const sevLabel = isCritical
+    ? `🔴 ${t('alert_high')}`
+    : confidence >= 0.5
+      ? `🟠 ${t('alert_medium')}`
+      : `🟡 ${t('alert_low')}`;
+
+  item.innerHTML = `
+    <div class="flex items-center justify-between">
+      <span class="font-bold tracking-wide">${typeLabel}</span>
+      <span class="${confColor} font-bold">${(confidence * 100).toFixed(1)}%</span>
+    </div>
+    <div class="flex items-center justify-between text-slate-400">
+      <span>${t('frame_label')}${frame_index ?? '—'} · ${timeStr}</span>
+      <span class="text-slate-500">${sevLabel}</span>
+    </div>
+    <div class="text-slate-500 text-[10px]">${t('bbox_label')}: ${bboxStr}</div>
+  `;
+
+  const firstChild = $alertList.firstElementChild;
+  if (firstChild && firstChild.id !== 'emptyHint') {
+    $alertList.insertBefore(item, firstChild);
+  } else {
+    $alertList.appendChild(item);
+  }
+
+  while ($alertList.children.length > MAX_ALERTS + 1) {
+    $alertList.removeChild($alertList.lastChild);
+  }
+
+  const currentCount = $alertList.children.length - ($emptyHint.classList.contains('hidden') ? 0 : 1);
+  $alertCount.textContent = currentCount;
+  $lastTime.textContent = timeStr;
+}
+
+function appendSystemLog(msg, type = 'info') {
+  $emptyHint.classList.add('hidden');
+  const item = document.createElement('div');
+  item.className = `rounded px-3 py-2 border text-[10px] font-mono ${type === 'error' ? 'bg-red-900/30 border-red-500/50 text-red-200' : 'bg-slate-800 border-slate-600 text-slate-300'}`;
+  item.innerHTML = `<div>${msg}</div>`;
+  $alertList.insertBefore(item, $alertList.firstElementChild);
+}
+
+function clearAlerts() {
+  Array.from($alertList.children).forEach(child => {
+    if (child.id !== 'emptyHint') $alertList.removeChild(child);
+  });
+  $emptyHint.classList.remove('hidden');
+  $alertCount.textContent = '0';
+  $lastTime.textContent = '—';
+}
+
+// =========================================================================
+// 启动
+// =========================================================================
+
+window.addEventListener('DOMContentLoaded', () => {
+  // 应用初始语言（从 localStorage 恢复）
+  changeLanguage(currentLang);
+  updateLangSwitchUI();
+  initCharts();
+  connect();
+});
+
+</script>
+</body>
+</html>
